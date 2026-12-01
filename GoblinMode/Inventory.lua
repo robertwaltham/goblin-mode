@@ -158,6 +158,28 @@ local function positivePrice(price)
     end
 end
 
+local function isConjuredItem(id)
+    local tooltip = C_TooltipInfo.GetItemByID(id)
+    if not tooltip or tooltip.type ~= Enum.TooltipDataType.Item or not tooltip.lines or #tooltip.lines == 0 then
+        return nil
+    end
+
+    local conjuredText = ITEM_CONJURED or "Conjured Item"
+    for _, line in ipairs(tooltip.lines) do
+        if line.leftText == conjuredText then
+            return true
+        end
+    end
+    return false
+end
+
+local function requestItemData(id)
+    if requestedItems[id] == nil then
+        requestedItems[id] = true
+        C_Item.RequestLoadItemDataByID(id)
+    end
+end
+
 local function getTrackedItem(id)
     local data = itemData[id]
     if data ~= nil then
@@ -166,10 +188,7 @@ local function getTrackedItem(id)
 
     local name, _, quality, _, _, _, _, _, _, icon, sellPrice, classID, _, bindType, _, _, isReagent = C_Item.GetItemInfo(id)
     if not name then
-        if not requestedItems[id] then
-            requestedItems[id] = true
-            C_Item.RequestLoadItemDataByID(id)
-        end
+        requestItemData(id)
         return
     end
 
@@ -177,7 +196,14 @@ local function getTrackedItem(id)
     local isBoE = isRareOrEpic(quality) and bindType == bindOnEquip
     if isBoE or isReagent or classID == itemClass.Tradegoods or classID == itemClass.Reagent
         or classID == itemClass.Consumable then
-        data = { name = name, icon = icon, quality = quality, vendorSellPrice = positivePrice(sellPrice), isBoE = isBoE }
+        local conjured = isConjuredItem(id)
+        if conjured == nil then
+            requestItemData(id)
+            return
+        end
+        if not conjured then
+            data = { name = name, icon = icon, quality = quality, vendorSellPrice = positivePrice(sellPrice), isBoE = isBoE }
+        end
     end
     itemData[id] = data
     return data
@@ -269,10 +295,10 @@ function addon.GetHoldings()
         rows[#rows + 1] = row
     end
     for id in pairs(unresolvedItems) do
-        if requestedItems[id] == "failed" then
-            stats.unavailable = stats.unavailable + 1
-        else
+        if requestedItems[id] == true then
             stats.loading = stats.loading + 1
+        else
+            stats.unavailable = stats.unavailable + 1
         end
     end
     if stats.cash or stats.value then
@@ -380,11 +406,7 @@ events:SetScript("OnEvent", function(_, event, arg1, arg2)
         if not requestedItems[arg1] then
             return
         end
-        if arg2 then
-            requestedItems[arg1] = nil
-        else
-            requestedItems[arg1] = "failed"
-        end
+        requestedItems[arg1] = false
     end
     scheduleRefresh()
 end)
